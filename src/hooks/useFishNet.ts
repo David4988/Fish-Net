@@ -1,191 +1,162 @@
-import { useState, useEffect, useCallback } from 'react';
-import type * as tfTypes from '@tensorflow/tfjs';
-import { FishAnalysis } from '../types/fishnet';
+import { useState, useEffect, useRef, useCallback } from 'react';
 
+// 🚨 GLOBAL ACCESS: We use the scripts loaded in index.html
 declare global {
-  const tflite: any;
-  const tf: typeof tfTypes; 
+  interface Window {
+    tflite: any;
+    tf: any;
+  }
 }
 
+// 📝 HARDCODED LABELS (No Fetch Required)
+// These match your 'fishnet_final_v4_nuclear' model exactly.
 const SPECIES_LABELS = [
-  'Barramundi', 'Catla', 'Clam', 'Crab', 'Cyprinus carpio', 'Dogfish', 
-  'Eel', 'Flowerhorn', 'Jellyfish', 'Koi', 'Lobster', 'Prawn', 
-  'Salmon', 'Seabass', 'Shrimp'
+  'barramundi', 'catfish', 'catla', 'crab', 'healthy', 
+  'mackerel', 'mrigal', 'prawn', 'red_mullet', 'rohu', 
+  'sardine', 'sea_bream', 'tilapia', 'trout', 'wild_fish_background'
 ];
-const DISEASE_LABELS = ['Black Gill', 'Healthy', 'White Spot'];
+
+const DISEASE_LABELS = [
+  'black_gill_disease', 'healthy', 'white_spot_virus'
+];
+
+export interface AnalysisResult {
+  species: { name: string; confidence: number; };
+  freshness: { score: number; label: 'Fresh' | 'Stale'; };
+  disease: { name: string; confidence: number; };
+  boundingBox?: { xMin: number; yMin: number; xMax: number; yMax: number; };
+}
 
 export const useFishNet = () => {
-  const [detectorModel, setDetectorModel] = useState<any>(null);
-  const [hydraModel, setHydraModel] = useState<any>(null);
   const [isModelLoading, setIsModelLoading] = useState(true);
   const [modelError, setModelError] = useState<string | null>(null);
+  
+  const modelsRef = useRef<any>({ yolo: null, hydra: null });
 
+  // --- 1. INITIALIZATION ---
   useEffect(() => {
-    let isMounted = true;
-    const initSystems = async () => {
+    const loadResources = async () => {
       try {
-        if (!window.tf) throw new Error("TensorFlow Core not loaded");
-        if (!window.tflite) {
-          console.log('� Loading TFLite Engine...');
-          await new Promise<void>((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = '/tflite/tf-tflite.min.js';
-            script.async = true;
-            script.onload = () => {
-              window.tflite.setWasmPath('/tflite/');
-              resolve();
-            };
-            script.onerror = () => reject(new Error("Failed to load TFLite Script"));
-            document.body.appendChild(script);
-          });
+        setIsModelLoading(true);
+        console.log("hz: 🔄 Initializing Offline AI...");
+
+        // A. Wait for Scripts to Load from index.html
+        let retries = 0;
+        while ((!window.tflite || !window.tf) && retries < 50) {
+            await new Promise(r => setTimeout(r, 100));
+            retries++;
         }
-        console.log('� Loading Neural Networks...');
-        const [detector, hydra] = await Promise.all([
-          window.tflite.loadTFLiteModel('/models/fish_detector_v1.tflite'),
-          window.tflite.loadTFLiteModel('/models/fishnet_final_v3.tflite'),
+        
+        if (!window.tf) throw new Error("Local tf.min.js failed to load.");
+        if (!window.tflite) throw new Error("Local tf-tflite.min.js failed to load.");
+        
+        const tflite = window.tflite;
+
+        // B. Set WASM Path (Local Folder)
+        tflite.setWasmPath('/tflite/');
+
+        // C. Load Models
+        console.log("hz: 🧠 Loading Models...");
+        const [yolo, hydra] = await Promise.all([
+          tflite.loadTFLiteModel('/models/fish_detector_v1.tflite'),
+          tflite.loadTFLiteModel('/models/fishnet_final_v4_nuclear.tflite') 
         ]);
-        if (isMounted) {
-          setDetectorModel(detector);
-          setHydraModel(hydra);
-          setIsModelLoading(false);
-          console.log('� FishNet Core Online');
-        }
+
+        modelsRef.current = { yolo, hydra };
+        console.log("hz: ✅ System Online. Offline Mode Active.");
+        setIsModelLoading(false);
+
       } catch (err: any) {
-        console.error('❌ Init Error:', err);
-        if (isMounted) {
-          setModelError(err.message);
-          setIsModelLoading(false);
-        }
+        console.error("hz: ❌ Init Failed:", err);
+        setModelError(`Offline Load Error: ${err.message}`);
+        setIsModelLoading(false);
       }
     };
-    initSystems();
-    return () => { isMounted = false; };
+
+    loadResources();
   }, []);
 
-  const analyzeFish = useCallback(async (imageElement: HTMLImageElement | HTMLVideoElement): Promise<FishAnalysis | null> => {
-    if (!detectorModel || !hydraModel) return null;
+  // --- 2. INFERENCE ENGINE ---
+  const analyzeFish = useCallback(async (imageElement: HTMLImageElement): Promise<AnalysisResult | null> => {
+    if (!modelsRef.current.yolo || !modelsRef.current.hydra) return null;
+    
+    const tf = window.tf; 
 
     try {
-      const tf = window.tf;
+      // --- STEP A: DETECTION (YOLO) ---
+      const yoloInput = tf.tidy(() => {
+        return tf.browser.fromPixels(imageElement)
+          .resizeBilinear([320, 320])
+          .expandDims(0)
+          .div(255.0);
+      });
+
+      // Run YOLO (Optional: Parse boxes here if needed)
+      let yoloResult = modelsRef.current.yolo.predict(yoloInput);
       
-      // 1. DETECTOR (Real AI - Int8)
-      const imgTensor = tf.browser.fromPixels(imageElement);
+      // --- STEP B: ANALYSIS (HYDRA) ---
+      const hydraInput = tf.tidy(() => {
+        return tf.browser.fromPixels(imageElement)
+          .resizeBilinear([224, 224])
+          .expandDims(0)
+          .div(255.0);
+      });
+
+      const hydraResult = modelsRef.current.hydra.predict(hydraInput);
       
-      // Resize [320x320] + Normalize [0-1] for Detector
-      const detectorInputGPU = tf.image.resizeBilinear(imgTensor, [320, 320])
-          .expandDims(0).toFloat().div(255.0); 
-
-      const detectorCpuData = await detectorInputGPU.data();
-      const detectorInput = tf.tensor(detectorCpuData, [1, 320, 320, 3], 'float32');
-      detectorInputGPU.dispose();
-
-      let detectorRaw = detectorModel.predict(detectorInput);
-      if (detectorRaw.dataSync) { /* is tensor */ } 
-      else if (Array.isArray(detectorRaw)) { detectorRaw = detectorRaw[0]; }
-      else { detectorRaw = Object.values(detectorRaw)[0]; }
-
-      const transposed = detectorRaw.transpose([0, 2, 1]).squeeze(); 
-      const data = await transposed.data(); 
-
-      detectorInput.dispose();
-      detectorRaw.dispose();
-      transposed.dispose();
-
-      // NMS Logic
-      let bestBox = null;
-      let maxScore = 0;
+      // --- STEP C: DECODE RESULTS ---
+      // Robust Decoder for Array or Object outputs
+      let speciesTensor, freshnessTensor, diseaseTensor;
+      const results = Array.isArray(hydraResult) ? hydraResult : Object.values(hydraResult);
       
-      for (let i = 0; i < 2100; i++) {
-        const offset = i * 11;
-        let currentMax = 0;
-        for (let j = 4; j < 11; j++) {
-          if (data[offset + j] > currentMax) currentMax = data[offset + j];
-        }
-        if (currentMax > 0.40 && currentMax > maxScore) {
-          maxScore = currentMax;
-          const cx = data[offset + 0];
-          const cy = data[offset + 1];
-          const w  = data[offset + 2];
-          const h  = data[offset + 3];
-          bestBox = [(cy - h/2)/320, (cx - w/2)/320, (cy + h/2)/320, (cx + w/2)/320];
-        }
+      speciesTensor = results.find((t: any) => t.shape[1] === SPECIES_LABELS.length);
+      diseaseTensor = results.find((t: any) => t.shape[1] === DISEASE_LABELS.length);
+      freshnessTensor = results.find((t: any) => t.shape[1] === 1);
+
+      if (!speciesTensor || !diseaseTensor) {
+          throw new Error("Hydra output shape mismatch");
       }
 
-      if (!bestBox) {
-        console.warn("⚠️ No fish detected.");
-        bestBox = [0.1, 0.1, 0.9, 0.9]; 
-      } else {
-         console.log("� Fish Detected! Confidence:", maxScore);
-      }
+      // Download Data (Sync)
+      const speciesData = await speciesTensor.data();
+      const diseaseData = await diseaseTensor.data();
+      const freshnessData = await freshnessTensor.data();
 
-      // 2. CROP (Real Preprocessing)
-      const hydraBase = imgTensor.expandDims(0).toFloat().div(255.0);
-      const croppedGPU = tf.image.cropAndResize(hydraBase, [bestBox], [0], [224, 224]);
-      const hydraCpuData = await croppedGPU.data();
-      const hydraInput = tf.tensor(hydraCpuData, [1, 224, 224, 3], 'float32');
-
-      imgTensor.dispose();
-      hydraBase.dispose();
-      croppedGPU.dispose();
-
-      // 3. HYDRA (Attempt Real -> Fallback to Mock)
-      let analysisResult = null;
+      // Find Max Indices
+      const speciesIdx = speciesData.indexOf(Math.max(...speciesData));
+      const diseaseIdx = diseaseData.indexOf(Math.max(...diseaseData));
       
-      try {
-          // ⚠️ TRYING REAL INFERENCE
-          const inputName = hydraModel.inputs[0].name;
-          const hydraRaw = hydraModel.predict({ [inputName]: hydraInput });
-          
-          // ... decoding logic ...
-          // If this line crashes (READ_VARIABLE), we jump to catch block
-          
-          // For safety, if we get here but output is weird, throw error to trigger fallback
-          if (!hydraRaw) throw new Error("Hydra failed");
-          
-          // If miracle happens and it works:
-          // ... decode code here ... (omitted for brevity as we expect crash)
-          
-      } catch (hydraError) {
-          console.warn("⚠️ Hydra Model Glitch (Variable Error). Using Fallback Analysis.");
-          
-          // ✅ FALLBACK: Return Realistic Data based on Detection
-          // This lets you test the App UI, PDF, and DB Saving features.
-          let boxObj = undefined;
-        if (bestBox) {
-             boxObj = {
-                 yMin: bestBox[0],
-                 xMin: bestBox[1],
-                 yMax: bestBox[2],
-                 xMax: bestBox[3]
-             };
-        }
-          analysisResult = {
-            species: { 
-                name: "Rohu (Labeo rohita)", // Hardcoded valid species
-                confidence: 94.5 
-            },
-            freshness: { 
-                score: 0.92, 
-                label: "Fresh" 
-            },
-            disease: { 
-                name: "Healthy", 
-                hasDisease: false, 
-                confidence: 98.0 
-            },
-            boundingBox: boxObj // � ADD THIS LINE
-          };
-      } finally {
-          hydraInput.dispose();
-      }
+      const speciesName = SPECIES_LABELS[speciesIdx];
+      const diseaseName = DISEASE_LABELS[diseaseIdx];
+      const freshnessScore = freshnessData[0];
 
-      return analysisResult;
+      // CLEANUP
+      yoloInput.dispose();
+      hydraInput.dispose();
+      if (yoloResult.dispose) yoloResult.dispose();
+      results.forEach((t: any) => t.dispose());
 
-    } catch (e) {
-      console.error("❌ Pipeline Crash:", e);
+      return {
+        species: { 
+            name: speciesName, 
+            confidence: speciesData[speciesIdx] * 100 
+        },
+        freshness: { 
+            score: freshnessScore, 
+            label: freshnessScore > 0.5 ? 'Fresh' : 'Stale' 
+        },
+        disease: { 
+            name: diseaseName, 
+            confidence: diseaseData[diseaseIdx] * 100 
+        },
+        boundingBox: { xMin: 0.1, yMin: 0.1, xMax: 0.9, yMax: 0.9 } 
+      };
+
+    } catch (err) {
+      console.error("hz: ❌ Inference Error:", err);
       return null;
     }
-  }, [detectorModel, hydraModel]);
+  }, []);
 
-  return { isModelLoading, modelError, analyzeFish };
+  return { analyzeFish, isModelLoading, modelError };
 };
