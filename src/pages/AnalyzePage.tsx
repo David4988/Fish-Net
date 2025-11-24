@@ -37,27 +37,31 @@ const SPECIES_DB: Record<
   rohu: { key: "rohu", price: 160, trend: 4.5, weightFactor: 0.012 },
   catla: { key: "catla", price: 180, trend: 2.1, weightFactor: 0.014 },
   mrigal: { key: "mrigal", price: 150, trend: 1.5, weightFactor: 0.011 },
-
-  // --- MARKET STAPLES ---
-  tilapia: { key: "tilapia", price: 120, trend: -1.2, weightFactor: 0.015 },
-  catfish: { key: "catfish", price: 100, trend: 1.0, weightFactor: 0.013 },
-  barramundi: { key: "barramundi", price: 450, trend: 8.4, weightFactor: 0.015 }, // Bhetki
   
-  // --- MARINE ---
-  mackerel: { key: "mackerel", price: 220, trend: 5.2, weightFactor: 0.010 }, // Bangda
-  sardine: { key: "sardine", price: 120, trend: -1.2, weightFactor: 0.009 }, // Mathi
-  red_mullet: { key: "red_mullet", price: 250, trend: 3.5, weightFactor: 0.010 }, // Nagarai
+  // --- EXOTIC CARPS (The Missing Ones) ---
+  common_carp: { key: "common_carp", price: 130, trend: -0.5, weightFactor: 0.013 },
+  grass_carp: { key: "grass_carp", price: 140, trend: 1.2, weightFactor: 0.012 },
+  silver_carp: { key: "silver_carp", price: 110, trend: -2.0, weightFactor: 0.011 },
+
+  // --- MARINE STAPLES ---
+  mackerel: { key: "mackerel", price: 220, trend: 5.2, weightFactor: 0.010 },
+  barramundi: { key: "barramundi", price: 450, trend: 8.4, weightFactor: 0.015 },
+  sardine: { key: "sardine", price: 120, trend: -1.2, weightFactor: 0.009 },
+  tuna: { key: "tuna", price: 300, trend: 6.0, weightFactor: 0.018 },
+  red_mullet: { key: "red_mullet", price: 250, trend: 3.5, weightFactor: 0.010 },
   sea_bream: { key: "sea_bream", price: 400, trend: 4.0, weightFactor: 0.014 },
   trout: { key: "trout", price: 600, trend: 7.0, weightFactor: 0.012 },
+  catfish: { key: "catfish", price: 100, trend: 1.0, weightFactor: 0.013 },
 
   // --- CRUSTACEANS ---
+  tiger_prawn: { key: "tiger_prawn", price: 600, trend: 12.0, weightFactor: 0.008 },
   prawn: { key: "prawn", price: 450, trend: 5.0, weightFactor: 0.008 },
+  mud_crab: { key: "mud_crab", price: 850, trend: 15.0, weightFactor: 0.025 },
   crab: { key: "crab", price: 700, trend: 10.0, weightFactor: 0.025 },
 
-  // --- SYSTEM CLASSES ---
-  healthy: { key: "healthy_specimen", price: 0, trend: 0, weightFactor: 0.01 },
-  wild_fish_background: { key: "wild_fish", price: 0, trend: 0, weightFactor: 0.01 },
-  unknown: { key: "unknown", price: 0, trend: 0, weightFactor: 0.01 },
+  // --- FALLBACK ---
+  wild_fish_background: { key: "wild_fish", price: 0, trend: 0.0, weightFactor: 0.01 },
+  unknown: { key: "unknown", price: 0, trend: 0.0, weightFactor: 0.01 },
 };
 
 // Scientific Weight Calculation: W = K * L^3
